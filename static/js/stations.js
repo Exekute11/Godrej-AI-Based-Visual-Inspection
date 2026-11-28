@@ -3,18 +3,48 @@
   const grid = $('#stationGrid');
   const cards = {};
   const LABEL = { PASS: 'PASS', FAIL: 'FAIL', WAITING: 'WAITING', CAMERA_ERROR: 'CAMERA ERROR', STOPPED: 'STOPPED', DISABLED: 'DISABLED' };
-  let camInfo = [null, null, null, null], videoOk = true;
+  let camInfo = [null, null, null, null];
+  let videoOk = true;
+  let videoFiles = [];
 
   function camOptions() {
-    let h = '';
-    for (let i = 0; i < 4; i++) {
-      const c = camInfo[i];
-      let t = 'Camera ' + i;
-      if (c) t += c.in_use_by ? ' (in use: ' + c.in_use_by + ')' : c.available === false ? ' (not found)' : c.available ? ' ✓' : '';
-      h += `<option value="${i}">${esc(t)}</option>`;
+  let h = '';
+
+  for (let i = 0; i < 4; i++) {
+    const c = camInfo[i];
+    let t = 'Camera ' + i;
+
+    if (c) {
+      t += c.in_use_by
+        ? ' (in use: ' + c.in_use_by + ')'
+        : c.available === false
+          ? ' (not found)'
+          : c.available
+            ? ' ✓'
+            : '';
     }
-    return h + `<option value="video">Video file (demo)${videoOk ? '' : ' - missing'}</option>`;
+
+    h += `<option value="${i}">${esc(t)}</option>`;
   }
+
+  if (videoFiles.length) {
+    videoFiles.forEach(filename => {
+      h += (
+        `<option value="video:${esc(filename)}">` +
+        `Video: ${esc(filename)}` +
+        `</option>`
+      );
+    });
+  } else {
+    h += (
+      `<option value="video">` +
+      `Video file (demo)${videoOk ? '' : ' - missing'}` +
+      `</option>`
+    );
+  }
+
+  return h;
+}
 
   function build(s) {
     const el = document.createElement('article');
@@ -58,8 +88,7 @@
     const q = sel => el.querySelector(sel);
     const c = { el, id: s.id, img: q('.sc-img'), ov: q('.sc-ov'), stage: q('.sc-stage'), layer: q('.zone-layer'), rect: q('.zone-rect'),
       name: q('.sc-name'), en: q('.sc-en'), badge: q('.sbadge'), det: q('.m-det'), ref: q('.sc-ref'), miss: q('.m-miss'), extra: q('.m-extra'),
-      msg: q('.sc-msg'), cam: q('.sc-cam'), conf: q('.sc-conf'), confv: q('.sc-confv'), smooth: q('.sc-smooth'),
-      start: q('.b-start'), stop: q('.b-stop'), zone: q('.b-zone'), zoneundo: q('.b-zoneundo'), zoneclr: q('.b-zoneclr'), zdone: q('.zone-done'), zlist: q('.zone-list'), zones: [], fps: q('.sc-fps'), gen: -1 };
+      msg: q('.sc-msg'), cam: q('.sc-cam'), conf: q('.sc-conf'), confv: q('.sc-confv'), smooth: q('.sc-smooth'), start: q('.b-start'), stop: q('.b-stop'), zone: q('.b-zone'), zoneundo: q('.b-zoneundo'), zoneclr: q('.b-zoneclr'), zdone: q('.zone-done'), zlist: q('.zone-list'), zones: [], fps: q('.sc-fps'), gen: -1 };
     cards[s.id] = c;
     c.cam.innerHTML = camOptions();
     wire(c);
@@ -185,15 +214,53 @@
   }
 
   window.stationsRender = function (d) {
-    const dup = new Set();
+  const newVideoFiles = Array.isArray(d.videos)
+    ? d.videos
+    : [];
+
+  const videoListChanged =
+    JSON.stringify(videoFiles) !==
+    JSON.stringify(newVideoFiles);
+
+  videoFiles = newVideoFiles;
+
+  if (videoListChanged) {
+    Object.values(cards).forEach(c => {
+      const selectedValue = c.cam.value;
+      c.cam.innerHTML = camOptions();
+      c.cam.value = selectedValue;
+    });
+  }
+
+  const dup = new Set();
     const seen = {};
-    d.stations.forEach(s => { if (s.enabled && s.camera !== 'video') { (seen[s.camera] = seen[s.camera] || []).push(s.id); } });
+    d.stations.forEach(s => {
+  const source = String(s.camera);
+  const isVideo =
+    source === 'video' ||
+    source.startsWith('video:');
+
+  if (s.enabled && !isVideo) {
+    (seen[source] = seen[source] || []).push(s.id);
+  }
+});
     Object.keys(seen).forEach(k => { if (seen[k].length > 1) dup.add(k); });
     d.stations.forEach(s => { update(cards[s.id] || build(s), s, dup); });
     renderCamera(d.camera);
   };
 
   /* ---- toolbar ---- */
+  const cctvButton = $('#btnCctvView');
+
+if (cctvButton) {
+  cctvButton.onclick = () => {
+    const enabled = document.body.classList.toggle('cctv-view');
+
+    cctvButton.textContent = enabled
+      ? 'Normal View'
+      : 'CCTV View';
+  };
+}
   $('#btnStartAll').onclick = async () => { const r = await api('/api/stations/start_all', {}); toast(r.ok ? 'All enabled stations started' : 'Some stations could not start - see messages'); };
   $('#btnStopAll').onclick = async () => { await api('/api/stations/stop_all', {}); toast('All stations stopped - cameras released'); };
   $('#btnScan').onclick = async () => {
@@ -202,7 +269,11 @@
     const d = await api('/api/cameras?scan=1');
     $('#btnScan').disabled = false;
     if (d.cameras) {
-      camInfo = d.cameras; videoOk = d.video_available;
+      camInfo = d.cameras;
+      videoOk = d.video_available;
+      videoFiles = Array.isArray(d.videos)
+        ? d.videos
+        : videoFiles;
       Object.values(cards).forEach(c => { const v = c.cam.value; c.cam.innerHTML = camOptions(); c.cam.value = v; });
       $('#scanNote').textContent = 'Found: ' + (d.cameras.filter(x => x.available).map(x => x.index).join(', ') || 'none');
     } else $('#scanNote').textContent = 'Scan failed';

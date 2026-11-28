@@ -32,6 +32,11 @@ from flask import Flask, Response, abort, jsonify, render_template, request, sen
 from rich.console import Console
 from rich.markup import escape
 from ultralytics import YOLO
+from communication.ethernet_output import EthernetOutputServer
+from communication.serial_output import SerialOutput
+from barcode.barcode_manager import BarcodeManager
+from barcode.motor_database import MotorDatabase
+from barcode.serial_barcode_scanner import SerialBarcodeScanner
 
 app = Flask(__name__)
 console = Console()
@@ -40,7 +45,36 @@ logging.getLogger("werkzeug").setLevel(logging.ERROR)     # hide Flask request s
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SNAP_DIR = os.path.join(BASE_DIR, "snapshots")
 DB_PATH = os.path.join(BASE_DIR, "inspections.db")
-VIDEO_PATH = os.path.join(BASE_DIR, "videos", "Demo.mp4")
+VIDEO_DIR = os.path.join(BASE_DIR, "videos")
+VIDEO_PATH = os.path.join(VIDEO_DIR, "Demo.mp4")
+
+VIDEO_EXTENSIONS = (
+    ".mp4",
+    ".avi",
+    ".mov",
+    ".mkv",
+    ".wmv",
+)
+def get_video_files():
+    """Return all supported video files from the videos folder."""
+    if not os.path.isdir(VIDEO_DIR):
+        return []
+
+    files = []
+
+    for filename in sorted(os.listdir(VIDEO_DIR)):
+        if filename.lower().endswith(VIDEO_EXTENSIONS):
+            files.append(filename)
+
+    return files
+def is_video_source(source):
+    return (
+        isinstance(source, str)
+        and (
+            source.lower() == "video"
+            or source.lower().startswith("video:")
+        )
+    )
 SETTINGS_PATH = os.path.join(BASE_DIR, "settings.json")
 CAM_WORKER = os.path.join(BASE_DIR, "camera_worker.py")
 DEFAULT_MODEL = os.path.join(BASE_DIR, "models", "hex_bolt_best_openvino_model")
@@ -91,6 +125,13 @@ model = None
 CLASS_NAMES = {}
 CLASSES_OK = False
 MODEL_LOCK = threading.Lock()          # the ONLY way the model is ever called
+ETHERNET_SERVER = None
+SERIAL_OUTPUT = None
+
+BARCODE_MANAGER = None
+MOTOR_DATABASE = None
+BARCODE_SCANNER = None
+
 USE_GPU = False
 
 
@@ -166,14 +207,37 @@ def clean_station(patch):
         c = patch["camera"]
         if isinstance(c, str) and c.strip().lower() == "video":
             out["camera"] = "video"
+
+        elif isinstance(c, str) and c.strip().lower().startswith("video:"):
+            filename = c.split(":", 1)[1].strip()
+            available_videos = get_video_files()
+
+            if filename in available_videos:
+                out["camera"] = f"video:{filename}"
+            else:
+                err.append(
+                    f"Video file is unavailable: {filename}"
+                )
+
         else:
             try:
-                c = int(str(c).lower().replace("camera:", "").replace("camera", "").strip())
+                c = int(
+                    str(c)
+                    .lower()
+                    .replace("camera:", "")
+                    .replace("camera", "")
+                    .strip()
+                )
+
                 if not 0 <= c <= 9:
                     raise ValueError
+
                 out["camera"] = c
+
             except ValueError:
-                err.append("Camera must be 0-9 or 'video'")
+                err.append(
+                    "Camera must be 0-9 or a valid video file"
+                )
     if "reference" in patch:
         try:
             r = int(patch["reference"])
@@ -275,16 +339,29 @@ _event_id = [0]
 events_lock = threading.Lock()
 
 
-def log_event(level, msg):
+def log_event(level, msg, show_terminal=True):
     with events_lock:
         _event_id[0] += 1
-        events.appendleft({"id": _event_id[0], "t": time.strftime("%H:%M:%S"), "level": level, "msg": msg})
-    color = {"alert": "red", "ok": "green"}.get(level, "cyan")
-    console.print(f"[{color}]{level.upper()}[/{color}] {escape(msg)}", highlight=False)
 
+        events.appendleft({
+            "id": _event_id[0],
+            "t": time.strftime("%H:%M:%S"),
+            "level": level,
+            "msg": msg,
+        })
 
-db_lock = threading.Lock()
+    if show_terminal:
+        color = {
+            "alert": "red",
+            "ok": "green",
+        }.get(level, "cyan")
 
+        console.print(
+            f"[{color}]{level.upper()}[/{color}] "
+            f"{escape(msg)}",
+            highlight=False,
+        )
+db_lock = threading.Lock()  
 
 def db_init():
     os.makedirs(SNAP_DIR, exist_ok=True)
@@ -536,9 +613,24 @@ class VideoThread(threading.Thread):
         self.failed_msg = ""
 
     def run(self):
-        cap = cv2.VideoCapture(VIDEO_PATH)
+        source = self.st.cfg["camera"]
+
+        if (
+            isinstance(source, str)
+            and source.lower().startswith("video:")
+        ):
+            filename = source.split(":", 1)[1]
+            video_path = os.path.join(VIDEO_DIR, filename)
+        else:
+            video_path = VIDEO_PATH
+
+        cap = cv2.VideoCapture(video_path)
+
         if not cap.isOpened():
-            self.failed_msg = "Video file not found or unreadable: videos/Demo.mp4"
+            self.failed_msg = (
+                "Video file not found or unreadable: "
+                + os.path.relpath(video_path, BASE_DIR)
+            )
             return
         native = cap.get(cv2.CAP_PROP_FPS)
         period = 1.0 / native if native and 1 < native < 120 else 0.04
@@ -647,7 +739,12 @@ class Station:
                     "camera": cfg["camera"], "reference": cfg["reference"], "conf": cfg["conf"],
                     "smooth": cfg["smooth"], "zones": cfg["zones"], "running": self.running,
                     "status": status, "message": msg, "error": self.error,
-                    "detected": self.stable_count, "live_count": self.raw_count,
+                    "detected": (
+                        self.stable_count
+                        if self.stable_count is not None
+                        else self.raw_count
+                    ),
+                    "live_count": self.raw_count,
                     "missing": missing, "extra": extra,
                     "pass": (status == "PASS") if status in ("PASS", "FAIL") else None,
                     "avg_conf": self.avg_conf, "fps": round(self.cam_fps, 1), "det_fps": round(self.det_fps, 1),
@@ -659,7 +756,13 @@ class Station:
         with self.lock:
             status, _, _, _ = self._status_locked(time.time())
             return {"boxes": list(self.boxes), "zones": list(self.cfg["zones"]), "name": self.cfg["name"],
-                    "reference": self.cfg["reference"], "detected": self.stable_count, "status": status}
+                    "reference": self.cfg["reference"],
+                    "detected": (
+                        self.stable_count
+                        if self.stable_count is not None
+                        else self.raw_count
+                    ),
+                    "status": status}
 
     # ---------------------------------------------------------------- frames
     def on_frame(self, frame, source):
@@ -794,10 +897,25 @@ class Station:
         jpg = None
         if status == "FAIL":
             jpg = self.render_jpg(quality=90)
-            log_event("alert", f"{name}: FAIL - {msg}")
+
+            log_event(
+                "alert",
+                f"{name}: FAIL - {msg}",
+                show_terminal=False,
+            )
         else:
-            log_event("ok", f"{name}: PASS - {det}/{ref} hex bolts")
+            log_event(
+                "ok",
+                f"{name}: PASS - {det}/{ref} hex bolts",
+                show_terminal=False,
+            )
         record(status.lower(), f"{status}: {msg}", det, ref, missing or 0, jpg, f"S{self.id} {src}", name)
+        record_barcode_inspection(
+            station_id=self.id,
+            detected=det,
+            reference=ref,
+            result=status,
+        )
 
     # ---------------------------------------------------------------- render
     def render_jpg(self, frame=None, quality=None):
@@ -843,7 +961,7 @@ class Station:
                 if self.running:
                     return True, "Already running"
                 cam = self.cfg["camera"]
-            if cam != "video":
+            if not is_video_source(cam):
                 for o in STATIONS:
                     if o is not self and o.running and o.cfg["camera"] == cam:
                         msg = f"Camera {cam} is already used by {o.name}. Assign a different camera."
@@ -855,16 +973,25 @@ class Station:
                 self.running = True
                 gen = self.gen
                 self.fail_count, self.next_retry = 0, 0.0
-                self.opening_msg = "Starting camera..." if cam != "video" else "Opening video file..."
+                self.opening_msg = (
+                    "Opening video file..."
+                    if is_video_source(cam)
+                    else "Starting camera..."
+                )
             threading.Thread(target=self._render_loop, args=(gen,), daemon=True, name=f"render{self.id}").start()
             self._open_source()
-            log_event("info", f"{self.name}: started ({'video file' if cam == 'video' else f'camera {cam}'})")
+            log_event(
+                "info",
+                f"{self.name}: started "
+                f"({'video file' if is_video_source(cam) else f'camera {cam}'})"
+            )
             return True, f"{self.name} started"
 
     def _open_source(self):
         cam = self.cfg["camera"]
+
         try:
-            if cam == "video":
+            if is_video_source(cam):
                 vt = VideoThread(self, self.gen)
                 self.vt = vt
                 vt.start()
@@ -872,8 +999,11 @@ class Station:
                 cp = CamProc(self)
                 self.cp = cp
                 cp.start()
+
         except Exception as e:
-            self._source_failed(f"Cannot start camera process: {e}")
+            self._source_failed(
+                f"Cannot start source: {e}"
+            )
 
     def _close_source(self):
         cp, self.cp, self.vt = self.cp, None, None
@@ -897,6 +1027,26 @@ class Station:
         if was:
             log_event("info", f"{self.name}: {reason} (camera released)")
 
+    def reset_motor_inspection(self):
+        """
+        Clear the previous confirmed inspection result
+        while keeping the camera and AI running.
+        """
+        with self.lock:
+            self.history.clear()
+            self.stable_count = None
+            self.candidate_count = None
+            self.candidate_since = None
+            self.last_reported = None
+            self.raw_count = None
+            self.boxes = []
+            self.avg_conf = 0.0
+
+        log_event(
+            "info",
+            f"{self.name}: ready for new motor inspection",
+        )
+    
     def restart_source(self):
         """Re-open the camera (new resolution/driver) without touching other stations."""
         if self.running:
@@ -938,7 +1088,7 @@ class Station:
             return
         now = time.time()
         cam = self.cfg["camera"]
-        if cam == "video":
+        if is_video_source(cam):
             vt = self.vt
             if vt is not None and not vt.is_alive() and vt.failed_msg:
                 self._source_failed(vt.failed_msg)
@@ -1118,6 +1268,10 @@ def build_plc_output():
         "station_2_valid": 0,
         "station_3_valid": 0,
         "station_4_valid": 0,
+        "station_1_enabled": 0,
+        "station_2_enabled": 0,
+        "station_3_enabled": 0,
+        "station_4_enabled": 0,
     }
 
     enabled_views = []
@@ -1128,6 +1282,7 @@ def build_plc_output():
         valid_key = f"station_{station_id}_valid"
 
         enabled = bool(view["enabled"])
+        response[f"station_{station_id}_enabled"] = int(enabled)
         running = bool(view["running"])
         status = str(view["status"])
 
@@ -1207,7 +1362,10 @@ def duplicate_warnings():
     """Same physical camera assigned to two enabled stations."""
     seen, out = {}, []
     for s in STATIONS:
-        if s.cfg["enabled"] and s.cfg["camera"] != "video":
+        if (
+            s.cfg["enabled"]
+            and not is_video_source(s.cfg["camera"])
+        ):
             seen.setdefault(s.cfg["camera"], []).append(s.name)
     for cam, names in seen.items():
         if len(names) > 1:
@@ -1256,6 +1414,92 @@ def scan_cameras(force=False):
 
 
 # ============================================================ routes
+def record_barcode_inspection(
+    station_id,
+    detected,
+    reference,
+    result,
+):
+    if BARCODE_MANAGER is None:
+        return
+
+    motor = BARCODE_MANAGER.get_active_motor()
+
+    if motor is None:
+        return
+
+    barcode_cfg = settings.get("barcode", {})
+
+    front_station_id = int(
+        barcode_cfg.get("front_station_id", 1)
+    )
+
+    end_station_id = int(
+        barcode_cfg.get("end_station_id", 2)
+    )
+
+    if station_id == front_station_id:
+        stage = "front"
+        stage_name = "Front Shield"
+
+    elif station_id == end_station_id:
+        stage = "end"
+        stage_name = "End Shield"
+
+        if not motor["front"]["complete"]:
+            return
+
+    else:
+        return
+
+    stage_was_complete = motor[stage]["complete"]
+
+    response = BARCODE_MANAGER.record_inspection(
+        stage=stage,
+        detected=detected,
+        reference=reference,
+        result=result,
+    )
+
+    if not response["ok"]:
+        log_event(
+            "alert",
+            response["message"],
+        )
+        return
+
+    log_event(
+        "ok" if result == "PASS" else "alert",
+        (
+            f"Motor {motor['barcode']}: "
+            f"{stage_name} updated to {result} "
+            f"({detected}/{reference})"
+        ),
+    )
+
+    # Reset End Shield only after the first fresh
+    # Front Shield result for this motor.
+    if stage == "front" and not stage_was_complete:
+        try:
+            end_station = get_station(
+                end_station_id
+            )
+
+            end_station.reset_motor_inspection()
+
+            log_event(
+                "info",
+                (
+                    f"Motor {motor['barcode']}: "
+                    "End Shield ready for fresh inspection"
+                ),
+            )
+
+        except Exception as error:
+            log(
+                f"End Shield reset error: {error}",
+                "red",
+            )
 def get_station(sid):
     for s in STATIONS:
         if s.id == sid:
@@ -1267,8 +1511,21 @@ def full_state():
     views = [s.view() for s in STATIONS]
     with events_lock:
         ev = list(events)
-    return {"stations": views, "overall": compute_overall(views), "warnings": duplicate_warnings(),
-            "events": ev, "camera": dict(settings["camera"]), "server_time": time.time()}
+    return {
+        "stations": views,
+        "overall": compute_overall(views),
+        "warnings": duplicate_warnings(),
+        "events": ev,
+        "camera": dict(settings["camera"]),
+        "videos": get_video_files(),
+        "barcode_enabled": BARCODE_MANAGER is not None,
+        "active_motor": (
+            BARCODE_MANAGER.get_active_motor()
+            if BARCODE_MANAGER is not None
+            else None
+        ),
+        "server_time": time.time(),
+    }
 
 
 @app.route("/")
@@ -1355,7 +1612,289 @@ def api_station_feed(sid):
 def video_feed():
     return api_station_feed(1)
 
+def handle_motor_barcode_scan(scanned_value):
+    if BARCODE_MANAGER is None:
+        return {
+            "ok": False,
+            "message": "Barcode manager is not ready.",
+            "motor": None,
+        }
 
+    scanned_value = str(
+        scanned_value or ""
+    ).strip()
+
+    active_motor = (
+        BARCODE_MANAGER.get_active_motor()
+    )
+
+    if active_motor is not None:
+        return {
+            "ok": False,
+            "message": (
+                f"Motor {active_motor['barcode']} "
+                "is already under inspection."
+            ),
+            "motor": active_motor,
+        }
+
+    result = BARCODE_MANAGER.start_motor(
+        scanned_value
+    )
+
+    if not result["ok"]:
+        return result
+
+    barcode_cfg = settings.get(
+        "barcode",
+        {},
+    )
+
+    front_station_id = int(
+        barcode_cfg.get(
+            "front_station_id",
+            1,
+        )
+    )
+
+    end_station_id = int(
+        barcode_cfg.get(
+            "end_station_id",
+            2,
+        )
+    )
+
+    for station_id in (
+        front_station_id,
+        end_station_id,
+    ):
+        try:
+            station = get_station(
+                station_id
+            )
+
+            station.reset_motor_inspection()
+
+        except Exception as error:
+            log(
+                (
+                    "Barcode reset error for "
+                    f"Station {station_id}: "
+                    f"{error}"
+                ),
+                "red",
+            )
+
+    return result
+
+def process_serial_barcode(barcode):
+    result = handle_motor_barcode_scan(
+        barcode
+    )
+
+    if result["ok"]:
+        print(
+            f"[BARCODE] {result['message']}"
+        )
+
+        log_event(
+            "info",
+            result["message"],
+        )
+
+    else:
+        print(
+            f"[BARCODE] Rejected: "
+            f"{result['message']}"
+        )
+
+        log_event(
+            "alert",
+            result["message"],
+        )
+
+@app.route("/api/barcode/current")
+def api_barcode_current():
+    if BARCODE_MANAGER is None:
+        return jsonify(
+            ok=False,
+            enabled=False,
+            message="Barcode module is disabled.",
+            motor=None,
+        ), 503
+
+    return jsonify(
+        ok=True,
+        enabled=True,
+        motor=BARCODE_MANAGER.get_active_motor(),
+    )
+
+
+@app.route("/api/barcode/scan", methods=["POST"])
+def api_barcode_scan():
+    if BARCODE_MANAGER is None:
+        return jsonify(
+            ok=False,
+            message="Barcode module is disabled.",
+            motor=None,
+        ), 503
+
+    payload = request.get_json(silent=True) or {}
+    barcode = payload.get("barcode", "")
+
+    result = handle_motor_barcode_scan(
+    barcode
+    ) 
+
+    if result["ok"]:
+        log_event(
+            "info",
+            result["message"],
+        )
+
+    return jsonify(result), (
+        200 if result["ok"] else 409
+    )
+
+
+@app.route("/api/barcode/cancel", methods=["POST"])
+def api_barcode_cancel():
+    if BARCODE_MANAGER is None:
+        return jsonify(
+            ok=False,
+            message="Barcode module is disabled.",
+            motor=None,
+        ), 503
+
+    result = BARCODE_MANAGER.cancel_motor()
+
+    if result["ok"]:
+        log_event(
+            "info",
+            result["message"],
+        )
+
+    return jsonify(result), (
+        200 if result["ok"] else 409
+    )
+
+
+@app.route("/api/barcode/close", methods=["POST"])
+def api_barcode_close():
+    if (
+        BARCODE_MANAGER is None
+        or MOTOR_DATABASE is None
+    ):
+        return jsonify(
+            ok=False,
+            message="Barcode module is disabled.",
+            motor=None,
+        ), 503
+
+    motor = BARCODE_MANAGER.get_active_motor()
+
+    if motor is None:
+        return jsonify(
+            ok=False,
+            message="No active motor.",
+            motor=None,
+        ), 409
+
+    if motor.get("status") != "COMPLETED":
+        return jsonify(
+            ok=False,
+            message=(
+                "The active motor inspection "
+                "is not complete."
+            ),
+            motor=motor,
+        ), 409
+
+    database_result = (
+        MOTOR_DATABASE.save_completed_motor(motor)
+    )
+
+    if not database_result["ok"]:
+        return jsonify(
+            ok=False,
+            message=database_result["message"],
+            motor=motor,
+        ), 500
+
+    close_result = (
+        BARCODE_MANAGER.close_completed_motor()
+    )
+
+    log_event(
+        "info",
+        (
+            f"Motor {motor['barcode']} saved "
+            f"with result "
+            f"{motor['overall_result']}"
+        ),
+    )
+
+    return jsonify(
+        ok=True,
+        message=close_result["message"],
+        record_id=database_result["record_id"],
+        motor=close_result["motor"],
+    )
+@app.route("/api/analytics")
+def api_analytics():
+    if MOTOR_DATABASE is None:
+        return jsonify(
+            ok=False,
+            message="Motor database is unavailable.",
+            summary={
+                "completed_motors": 0,
+                "passed_motors": 0,
+                "failed_motors": 0,
+                "pass_rate": 0.0,
+            },
+            recent_motors=[],
+            active_motor=None,
+        ), 503
+
+    try:
+        summary = MOTOR_DATABASE.get_summary()
+        recent_motors = MOTOR_DATABASE.get_recent(
+            limit=5
+        )
+
+        active_motor = (
+            BARCODE_MANAGER.get_active_motor()
+            if BARCODE_MANAGER is not None
+            else None
+        )
+
+        return jsonify(
+            ok=True,
+            summary=summary,
+            recent_motors=recent_motors,
+            active_motor=active_motor,
+            server_time=time.time(),
+        )
+
+    except Exception as error:
+        log(
+            f"Analytics API error: {error}",
+            "red",
+        )
+
+        return jsonify(
+            ok=False,
+            message="Unable to load analytics data.",
+            summary={
+                "completed_motors": 0,
+                "passed_motors": 0,
+                "failed_motors": 0,
+                "pass_rate": 0.0,
+            },
+            recent_motors=[],
+            active_motor=None,
+        ), 500
+    
 @app.route("/api/overall")
 def api_overall():
     return jsonify(compute_overall([s.view() for s in STATIONS]))
@@ -1375,26 +1914,61 @@ def plc_output_monitor():
 
     previous_output = None
 
+    # Last stable serial value for each station.
+# Enabled stations start safely at FAIL (0).
+# Disabled stations are marked inactive (X).
+    last_serial_outputs = [
+        0 if station.cfg["enabled"] else "X"
+        for station in STATIONS
+    ]
+
     while not SHUTDOWN.is_set():
         try:
             current_output = build_plc_output()
 
             if current_output != previous_output:
-                console.print(
-                    "[bold cyan]BINARY OUTPUT[/bold cyan] | "
-                    f"CH1: [bold]{current_output['station_1']}[/bold] | "
-                    f"CH2: [bold]{current_output['station_2']}[/bold] | "
-                    f"CH3: [bold]{current_output['station_3']}[/bold] | "
-                    f"CH4: [bold]{current_output['station_4']}[/bold] | "
-                    f"READY: [bold yellow]{current_output['ready']}[/bold yellow] | "
-                    f"HEALTHY: [bold]{current_output['system_healthy']}[/bold] | "
-                    f"OVERALL: "
-                    f"[bold {'green' if current_output['overall'] else 'red'}]"
-                    f"{current_output['overall']}"
-                    f"[/bold {'green' if current_output['overall'] else 'red'}]",
-                    highlight=False,
-                )
+                if ETHERNET_SERVER is not None:
+                    ETHERNET_SERVER.update_outputs(
+                        current_output["station_1"],
+                        current_output["station_2"],
+                        current_output["station_3"],
+                        current_output["station_4"],
+                    )
+                if SERIAL_OUTPUT is not None:
+                    for index in range(4):
+                        station_number = index + 1
 
+                        enabled = bool(
+                            current_output[
+                                f"station_{station_number}_enabled"
+                            ]
+                        )
+
+                        valid = bool(
+                            current_output[
+                                f"station_{station_number}_valid"
+                            ]
+                        )
+
+                        if not enabled:
+                            # X is used only when the station is inactive.
+                            last_serial_outputs[index] = "X"
+
+                        elif valid:
+                            # Update only after a stable PASS or FAIL is confirmed.
+                            last_serial_outputs[index] = current_output[
+                                f"station_{station_number}"
+                            ]
+
+                        # If enabled but temporarily invalid/waiting,
+                        # retain the previous stable 0 or 1.
+
+                    SERIAL_OUTPUT.update_outputs(
+                        last_serial_outputs[0],
+                        last_serial_outputs[1],
+                        last_serial_outputs[2],
+                        last_serial_outputs[3],
+                    )
                 previous_output = dict(current_output)
 
         except Exception as exc:
@@ -1413,7 +1987,12 @@ def api_cameras():
     else:
         cams = [{"index": i, "label": f"Camera {i}", "available": None, "in_use_by": None}
                 for i in range(MAX_STATIONS)]
-    return jsonify(cameras=cams, video_available=os.path.isfile(VIDEO_PATH), warnings=duplicate_warnings())
+    return jsonify(
+        cameras=cams,
+        videos=get_video_files(),
+        video_available=bool(get_video_files()),
+        warnings=duplicate_warnings(),
+    )
 
 
 @app.route("/api/camera-settings", methods=["POST"])
@@ -1470,6 +2049,9 @@ def health():
                        for v in views if v["enabled"] and v["status"] == "CAMERA_ERROR"],
         overall=compute_overall(views)["status"], detection=settings["detection"])
 
+@app.route("/analytics")
+def analytics_page():
+    return render_template("analytics.html")
 
 @app.route("/history")
 def history_page():
@@ -1506,6 +2088,27 @@ _started = [False]
 def shutdown_all(*_):
     """Release every camera. Safe to call more than once."""
     SHUTDOWN.set()
+    if BARCODE_SCANNER is not None:
+        try:
+            BARCODE_SCANNER.stop()
+        except Exception as error:
+            log(
+                f"Barcode scanner shutdown error: {error}",
+                "red",
+            )
+
+    if ETHERNET_SERVER is not None:
+        try:
+            ETHERNET_SERVER.stop()
+        except Exception as exc:
+            log(f"Ethernet shutdown error: {exc}", "red")
+
+    if SERIAL_OUTPUT is not None:
+        try:
+            SERIAL_OUTPUT.stop()
+        except Exception as exc:
+            log(f"Serial shutdown error: {exc}", "red")
+
     for s in STATIONS:
         try:
             s.stop("shutdown")
@@ -1514,12 +2117,107 @@ def shutdown_all(*_):
 
 
 def init_app(autostart=True):
+    global ETHERNET_SERVER
+    global SERIAL_OUTPUT
+    global BARCODE_MANAGER
+    global MOTOR_DATABASE
+    global BARCODE_SCANNER
+
     if _started[0]:
         return
     _started[0] = True
     load_settings()
     db_init()
-    STATIONS[:] = [Station(cfg) for cfg in settings["stations"]]
+
+    barcode_cfg = settings.get("barcode", {})
+
+    if barcode_cfg.get("enabled", False):
+        BARCODE_MANAGER = BarcodeManager(
+            minimum_length=int(
+                barcode_cfg.get("minimum_length", 4)
+            )
+        )
+
+        MOTOR_DATABASE = MotorDatabase(DB_PATH)
+
+        log(
+            "Barcode traceability module enabled",
+            "green",
+        )
+    if barcode_cfg.get("scanner_enabled", False):
+        BARCODE_SCANNER = SerialBarcodeScanner(
+            barcode_callback=process_serial_barcode,
+            port=str(
+                barcode_cfg.get(
+                    "scanner_port",
+                    "COM4",
+                )
+            ),
+            baudrate=int(
+                barcode_cfg.get(
+                    "scanner_baudrate",
+                    9600,
+                )
+            ),
+            data_bits=int(
+                barcode_cfg.get(
+                    "scanner_data_bits",
+                    8,
+                )
+            ),
+            parity=str(
+                barcode_cfg.get(
+                    "scanner_parity",
+                    "N",
+                )
+            ),
+            stop_bits=float(
+                barcode_cfg.get(
+                    "scanner_stop_bits",
+                    1,
+                )
+            ),
+            timeout=float(
+                barcode_cfg.get(
+                    "scanner_timeout",
+                    0.2,
+                )
+            ),
+        )
+
+        BARCODE_SCANNER.start()
+
+        log(
+            (
+                "Serial barcode scanner enabled on "
+                f"{barcode_cfg.get('scanner_port', 'COM4')}"
+            ),
+            "green",
+        )
+
+    STATIONS[:] = [
+        Station(cfg)
+        for cfg in settings["stations"]
+    ]
+
+    ethernet_cfg = settings.get("ethernet_output", {})
+
+    if ethernet_cfg.get("enabled", False):
+        ETHERNET_SERVER = EthernetOutputServer(
+            host=str(ethernet_cfg.get("host", "0.0.0.0")),
+            port=int(ethernet_cfg.get("port", 5001)),
+        )
+        ETHERNET_SERVER.start()
+
+        SERIAL_OUTPUT = SerialOutput(
+            port="COM3",
+            baudrate=9600,
+            data_bits=8,
+            parity="N",
+            stop_bits=1,
+        )
+
+        SERIAL_OUTPUT.start()
     log("\nInspection stations:", "bold")
     for s in STATIONS:
         c = s.cfg

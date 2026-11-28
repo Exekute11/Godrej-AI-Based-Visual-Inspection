@@ -1,9 +1,9 @@
 {
   "detection": {
-    "stability_window": 12,
-    "stability_ratio": 0.7,
-    "pass_hold_s": 1.0,
-    "fail_hold_s": 3.0,
+    "stability_window": 3,
+    "stability_ratio": 0.67,
+    "pass_hold_s": 0.0,
+    "fail_hold_s": 0.0,
     "iou": 0.5,
     "imgsz": 416,
     "device": null,
@@ -17,8 +17,8 @@
   "camera": {
     "zoom": null,
     "backend": "auto",
-    "display_width": 960,
-    "jpeg_quality": 80,
+    "display_width": 640,
+    "jpeg_quality": 70,
     "width": 1280,
     "height": 720,
     "fps": 30,
@@ -26,7 +26,7 @@
     "exposure": -6,
     "autofocus": true,
     "focus": 0,
-    "sw_brightness": 0,
+    "sw_brightness": -39,
     "sw_contrast": 1.0,
     "sw_gamma": 1.0,
     "sw_enhance": true
@@ -55,11 +55,11 @@
   "stations": [
     {
       "id": 1,
-      "enabled": false,
+      "enabled": true,
       "name": "Front Shield",
-      "camera": 0,
-      "reference": 6,
-      "conf": 0.35,
+      "camera": "video:Front_Shield.mp4",
+      "reference": 5,
+      "conf": 0.45,
       "smooth": 2,
       "zones": []
     },
@@ -67,25 +67,18 @@
       "id": 2,
       "enabled": true,
       "name": "End Shield",
-      "camera": "video",
+      "camera": "video:End_Shield.mp4",
       "reference": 6,
-      "conf": 0.2,
+      "conf": 0.25,
       "smooth": 2,
-      "zones": [
-        [
-          0.3719,
-          0.3304,
-          0.5948,
-          0.699
-        ]
-      ]
+      "zones": []
     },
     {
       "id": 3,
       "enabled": false,
       "name": "Inspection 3",
-      "camera": 2,
-      "reference": 0,
+      "camera": "video:Front_Shield.mp4",
+      "reference": 5,
       "conf": 0.35,
       "smooth": 5,
       "zones": []
@@ -94,8 +87,8 @@
       "id": 4,
       "enabled": false,
       "name": "Inspection 4",
-      "camera": 3,
-      "reference": 0,
+      "camera": "video:front_with_bolt.mp4",
+      "reference": 5,
       "conf": 0.35,
       "smooth": 5,
       "zones": []
@@ -110,5 +103,28 @@
     "duration": 10,
     "min_present": 1,
     "grace": 2.0
+  },
+  "ethernet_output": {
+    "enabled": true,
+    "host": "0.0.0.0",
+    "port": 5001,
+    "format": "raw_binary",
+    "send_interval_ms": 100
+  },
+  "barcode": {
+    "enabled": true,
+    "input_mode": "keyboard",
+    "minimum_length": 4,
+    "one_active_motor": true,
+    "front_station_id": 1,
+    "end_station_id": 2,
+    "auto_close_completed": false,
+    "scanner_enabled": false,
+    "scanner_port": "COM4",
+    "scanner_baudrate": 9600,
+    "scanner_data_bits": 8,
+    "scanner_parity": "N",
+    "scanner_stop_bits": 1,
+    "scanner_timeout": 0.2
   }
 }

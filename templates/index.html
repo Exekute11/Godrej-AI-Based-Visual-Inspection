@@ -15,17 +15,57 @@
 <div class="bg-orbs"><i></i><i></i></div>
 
 <header class="nav">
+
   <div class="brand">
-    <img src="{{ url_for('static', filename='assets/Godrej_Logo1.jpg') }}" alt="Godrej" class="logo">
+    <img
+      src="{{ url_for('static', filename='assets/Godrej_Logo1.jpg') }}"
+      alt="Godrej"
+      class="logo"
+    >
+
     <span class="divider"></span>
-    <div><b>Fastener Detection</b><small>Multi-Station AI Inspection</small></div>
+
+    <div>
+      <b>Fastener Detection</b>
+      <small>Multi-Station AI Inspection</small>
+    </div>
   </div>
+
+  <nav class="app-nav">
+    <a href="/" class="active">
+      Dashboard
+    </a>
+
+    <a href="/analytics">
+      Live Analytics
+    </a>
+
+    <a href="/history">
+      History
+    </a>
+  </nav>
+
   <div class="nav-right">
-    <span class="pill" id="livePill"><i class="dot"></i><span id="liveText">LIVE</span></span>
-    <span class="pill ghost" id="fpsPill"><svg viewBox="0 0 24 24"><path d="M13 2 3 14h7l-1 8 10-12h-7z"/></svg><span id="fps">0</span> FPS</span>
-    <a class="pill ghost" href="/history">History</a>
-    <span class="pill ghost" id="clock">--:--:--</span>
+
+    <span class="pill" id="livePill">
+      <i class="dot"></i>
+      <span id="liveText">LIVE</span>
+    </span>
+
+    <span class="pill ghost" id="fpsPill">
+      <svg viewBox="0 0 24 24">
+        <path d="M13 2 3 14h7l-1 8 10-12h-7z"/>
+      </svg>
+
+      <span id="fps">0</span> FPS
+    </span>
+
+    <span class="pill ghost" id="clock">
+      --:--:--
+    </span>
+
   </div>
+
 </header>
 
 <main class="wrap">
@@ -51,10 +91,79 @@
     <button class="btn primary" id="btnStartAll"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Start all enabled</button>
     <button class="btn" id="btnStopAll"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Stop all</button>
     <button class="btn ghost" id="btnScan"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Scan cameras</button>
+    <button class="btn ghost" id="btnCctvView">CCTV View</button>
     <span class="scan-note" id="scanNote"></span>
     <label class="snd"><input type="checkbox" id="sndOn" checked> Sound alert</label>
   </section>
+  <section class="barcode-panel" id="barcodePanel">
+  <div class="barcode-scan">
+    <div>
+      <span class="barcode-label">MOTOR TRACEABILITY</span>
+      <h2 id="motorBarcode">No motor scanned</h2>
+      <p id="motorMessage">
+        Scan the motor barcode to begin inspection.
+      </p>
+    </div>
 
+    <div class="barcode-input-group">
+      <input
+        type="text"
+        id="barcodeInput"
+        placeholder="Scan motor barcode"
+        autocomplete="off"
+        spellcheck="false"
+      >
+
+      <button
+        type="button"
+        class="btn primary"
+        id="btnScanBarcode"
+      >
+        Start Motor
+      </button>
+
+      <button
+        type="button"
+        class="btn ghost"
+        id="btnCancelMotor"
+        disabled
+      >
+        Cancel
+      </button>
+
+      <button
+        type="button"
+        class="btn"
+        id="btnCloseMotor"
+        disabled
+      >
+        Save & Close
+      </button>
+    </div>
+  </div>
+
+  <div class="motor-progress">
+    <div class="motor-stage" id="frontMotorStage">
+      <span>FRONT SHIELD</span>
+      <b id="frontMotorResult">WAITING</b>
+      <small id="frontMotorCount">-- / --</small>
+    </div>
+
+    <div class="motor-stage" id="endMotorStage">
+      <span>END SHIELD</span>
+      <b id="endMotorResult">WAITING</b>
+      <small id="endMotorCount">-- / --</small>
+    </div>
+
+    <div class="motor-stage overall-stage" id="motorOverallStage">
+      <span>OVERALL</span>
+      <b id="motorOverallResult">INCOMPLETE</b>
+      <small id="motorSessionStatus">
+        Waiting for barcode
+      </small>
+    </div>
+  </div>
+</section>
   <section class="sgrid" id="stationGrid"></section>
 
   <section class="bottom">
@@ -78,7 +187,7 @@
     </div>
   </section>
 
-  <footer>© Godrej &amp; Boyce · Developed By : Devashish Niphade · Powered by YOLO</footer>
+  <footer>© Godrej &amp; Boyce · Developed By : Devashish Niphade</footer>
 </main>
 <div class="toast" id="toast"></div>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>

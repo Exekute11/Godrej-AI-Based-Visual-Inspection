@@ -118,3 +118,310 @@
 .zone-list:empty { display:none; }
 .zchip { display:inline-flex; align-items:center; gap:4px; padding:2px 4px 2px 10px; font-size:12px; font-weight:600; color:#fff; background:rgba(255,59,48,.85); border-radius:99px; }
 .zchip button { border:0; background:rgba(0,0,0,.25); color:#fff; width:18px; height:18px; border-radius:50%; line-height:16px; cursor:pointer; padding:0; }
+/* CCTV VIEW MODE */
+
+body.cctv-view {
+  overflow: hidden;
+}
+
+body.cctv-view header,
+body.cctv-view .topbar,
+body.cctv-view .overall,
+body.cctv-view .warnbar,
+body.cctv-view .lower-grid,
+body.cctv-view footer {
+  display: none !important;
+}
+
+body.cctv-view main {
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  padding: 8px;
+  margin: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+body.cctv-view .toolbar {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 100;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+body.cctv-view .toolbar > * {
+  display: none !important;
+}
+
+body.cctv-view .toolbar #btnCctvView {
+  display: inline-flex !important;
+}
+
+body.cctv-view .sgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  height: calc(100vh - 16px);
+  margin: 0;
+  overflow: hidden;
+}
+
+body.cctv-view .scard {
+  height: 100%;
+  min-height: 0;
+  padding: 7px;
+  gap: 5px;
+  box-sizing: border-box;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+body.cctv-view .sc-head {
+  min-height: 28px;
+  margin: 0;
+}
+
+body.cctv-view .sc-stage {
+  width: 100%;
+  height: 100% !important;
+  min-height: 0;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  overflow: hidden;
+  background: #111;
+}
+
+body.cctv-view .sc-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain !important;
+  background: #111;
+}
+
+body.cctv-view .sc-metrics {
+  margin: 0;
+  gap: 5px;
+}
+
+body.cctv-view .sm {
+  padding: 4px;
+}
+
+body.cctv-view .sm span {
+  font-size: 9px;
+}
+
+body.cctv-view .sm b {
+  font-size: 16px;
+}
+
+body.cctv-view .sc-msg {
+  min-height: 16px;
+  max-height: 28px;
+  margin: 0;
+  font-size: 11px;
+  overflow: hidden;
+}
+
+body.cctv-view .sc-metrics,
+body.cctv-view .sc-msg,
+body.cctv-view .sc-cfg,
+body.cctv-view .sc-btns,
+body.cctv-view .zone-list {
+  display: none !important;
+}
+
+@media (max-width: 900px) {
+  body.cctv-view {
+    overflow: auto;
+  }
+
+  body.cctv-view main {
+    height: auto;
+    overflow: visible;
+  }
+
+  body.cctv-view .sgrid {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    height: auto;
+    overflow: visible;
+  }
+
+  body.cctv-view .scard {
+    min-height: 420px;
+  }
+}
+/* MOTOR BARCODE TRACEABILITY */
+
+.barcode-panel {
+  margin-bottom: 14px;
+  padding: 16px;
+  border: 1px solid rgba(185, 16, 94, 0.22);
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(80, 20, 50, 0.08);
+}
+
+.barcode-scan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.barcode-label {
+  display: block;
+  margin-bottom: 3px;
+  color: #b9105e;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+}
+
+.barcode-scan h2 {
+  margin: 0;
+  color: #2b2430;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.barcode-scan p {
+  margin: 5px 0 0;
+  color: #756b74;
+  font-size: 13px;
+}
+
+.barcode-input-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+#barcodeInput {
+  width: 230px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid rgba(185, 16, 94, 0.28);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #2b2430;
+  font-size: 15px;
+  font-weight: 600;
+  outline: none;
+}
+
+#barcodeInput:focus {
+  border-color: #b9105e;
+  box-shadow: 0 0 0 3px rgba(185, 16, 94, 0.12);
+}
+
+#barcodeInput:disabled {
+  background: #f3eff1;
+  color: #82777e;
+  cursor: not-allowed;
+}
+
+.motor-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.motor-stage {
+  padding: 11px 14px;
+  border: 1px solid #e8dde3;
+  border-radius: 10px;
+  background: #faf8f9;
+  transition: 0.2s ease;
+}
+
+.motor-stage span {
+  display: block;
+  margin-bottom: 3px;
+  color: #766b72;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+.motor-stage b {
+  display: block;
+  color: #8a7f85;
+  font-size: 18px;
+}
+
+.motor-stage small {
+  display: block;
+  margin-top: 2px;
+  color: #82777e;
+  font-size: 11px;
+}
+
+.motor-stage[data-result="PASS"] {
+  border-color: rgba(30, 158, 74, 0.45);
+  background: rgba(30, 158, 74, 0.08);
+}
+
+.motor-stage[data-result="PASS"] b {
+  color: #1e9e4a;
+}
+
+.motor-stage[data-result="FAIL"] {
+  border-color: rgba(214, 40, 57, 0.45);
+  background: rgba(214, 40, 57, 0.08);
+}
+
+.motor-stage[data-result="FAIL"] b {
+  color: #d62839;
+}
+
+.motor-stage[data-result="INCOMPLETE"],
+.motor-stage[data-result="WAITING"] {
+  border-color: rgba(225, 148, 0, 0.40);
+  background: rgba(225, 148, 0, 0.08);
+}
+
+.motor-stage[data-result="INCOMPLETE"] b,
+.motor-stage[data-result="WAITING"] b {
+  color: #b97800;
+}
+
+.overall-stage {
+  border-width: 2px;
+}
+
+@media (max-width: 900px) {
+  .barcode-scan {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .barcode-input-group {
+    justify-content: flex-start;
+  }
+
+  #barcodeInput {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .motor-progress {
+    grid-template-columns: 1fr;
+  }
+}
+body.cctv-view .barcode-panel {
+  display: none !important;
+}

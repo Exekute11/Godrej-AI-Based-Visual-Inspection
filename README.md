@@ -2,7 +2,12 @@
 
 # Bolt Detection AI
 
+- Ethernet Binary o/p: python -c "import socket; s=socket.create_connection(('127.0.0.1',5001)); print('BINARY RECEIVER CONNECTED'); exec('while True:\n data=s.recv(4)\n if not data: break\n print(list(data))')"
+
 AI-powered bolt detection system built using YOLO, OpenCV, and Flask.
+
+If COM 3 locked : Get-Process python -ErrorAction SilentlyContinue | Stop-Process -Force
+python app.py
 
 ## Features
 

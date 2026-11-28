@@ -68,10 +68,133 @@ function renderEvents(d) {
     : '<li class="empty">No events yet</li>';
   if (!first) { const f = $('#timeline li'); if (f) f.classList.add('new'); }
 }
+function renderActiveMotor(d) {
+  const panel = $('#barcodePanel');
+
+  if (!panel) return;
+
+  if (!d.barcode_enabled) {
+    panel.style.display = 'none';
+    return;
+  }
+
+  panel.style.display = '';
+
+  const motor = d.active_motor;
+
+  const barcodeText = $('#motorBarcode');
+  const messageText = $('#motorMessage');
+  const barcodeInput = $('#barcodeInput');
+  const scanButton = $('#btnScanBarcode');
+  const cancelButton = $('#btnCancelMotor');
+  const closeButton = $('#btnCloseMotor');
+
+  const frontResult = $('#frontMotorResult');
+  const frontCount = $('#frontMotorCount');
+  const frontStage = $('#frontMotorStage');
+
+  const endResult = $('#endMotorResult');
+  const endCount = $('#endMotorCount');
+  const endStage = $('#endMotorStage');
+
+  const overallResult = $('#motorOverallResult');
+  const overallStage = $('#motorOverallStage');
+  const sessionStatus = $('#motorSessionStatus');
+
+  if (!motor) {
+    barcodeText.textContent = 'No motor scanned';
+
+    messageText.textContent =
+      'Scan the motor barcode to begin inspection.';
+
+    frontResult.textContent = 'WAITING';
+    frontCount.textContent = '-- / --';
+
+    endResult.textContent = 'WAITING';
+    endCount.textContent = '-- / --';
+
+    overallResult.textContent = 'INCOMPLETE';
+    sessionStatus.textContent = 'Waiting for barcode';
+
+    frontStage.dataset.result = 'WAITING';
+    endStage.dataset.result = 'WAITING';
+    overallStage.dataset.result = 'INCOMPLETE';
+
+    barcodeInput.disabled = false;
+    scanButton.disabled = false;
+    cancelButton.disabled = true;
+    closeButton.disabled = true;
+
+    return;
+  }
+
+  barcodeText.textContent = motor.barcode;
+
+  const front = motor.front || {};
+  const end = motor.end || {};
+
+  frontResult.textContent = front.result || 'WAITING';
+
+  frontCount.textContent = front.complete
+    ? `${front.detected} / ${front.reference}`
+    : '-- / --';
+
+  endResult.textContent = end.result || 'WAITING';
+
+  endCount.textContent = end.complete
+    ? `${end.detected} / ${end.reference}`
+    : '-- / --';
+
+  overallResult.textContent =
+    motor.overall_result || 'INCOMPLETE';
+
+  sessionStatus.textContent =
+    String(motor.status || '')
+      .replaceAll('_', ' ');
+
+  frontStage.dataset.result =
+    front.result || 'WAITING';
+
+  endStage.dataset.result =
+    end.result || 'WAITING';
+
+  overallStage.dataset.result =
+    motor.overall_result || 'INCOMPLETE';
+
+  if (motor.status === 'WAITING_FOR_FRONT') {
+  messageText.textContent =
+    'Waiting for Front Shield inspection.';
+
+  } else if (motor.status === 'WAITING_FOR_END') {
+    messageText.textContent =
+      'Front Shield complete. Waiting for End Shield.';
+
+  } else if (motor.status === 'COMPLETED') {
+    messageText.textContent =
+      'Inspection complete. Save and close this motor.';
+
+  } else {
+    messageText.textContent = motor.status;
+  }
+
+  barcodeInput.disabled = true;
+  scanButton.disabled = true;
+  cancelButton.disabled = false;
+
+  closeButton.disabled =
+    motor.status !== 'COMPLETED';
+
+  barcodeInput.placeholder =
+    'Scan motor serial number';
+
+  scanButton.textContent =
+    'Start Motor';
+}
 
 function render(d) {
   renderOverall(d);
   renderEvents(d);
+  renderActiveMotor(d);
   const run = d.stations.filter(s => s.enabled && s.running);
   $('#fps').textContent = Math.round(run.reduce((a, s) => a + (s.det_fps || 0), 0));
   $('#fpsPill').title = 'Total AI detection FPS (shared by all running stations)';
@@ -95,4 +218,115 @@ async function poll() {
   }
   setTimeout(poll, 300);
 }
-window.addEventListener('DOMContentLoaded', () => setTimeout(poll, 50));
+function initializeBarcodeControls() {
+  const input = $('#barcodeInput');
+  const scanButton = $('#btnScanBarcode');
+  const cancelButton = $('#btnCancelMotor');
+  const closeButton = $('#btnCloseMotor');
+
+  if (
+    !input ||
+    !scanButton ||
+    !cancelButton ||
+    !closeButton
+  ) {
+    return;
+  }
+
+  async function scanBarcode() {
+    const barcode = input.value.trim();
+
+    if (!barcode) {
+      toast('Scan or enter a motor barcode.');
+      input.focus();
+      return;
+    }
+
+    scanButton.disabled = true;
+
+    try {
+      const result = await api(
+        '/api/barcode/scan',
+        { barcode: barcode }
+      );
+
+      toast(result.message || 'Barcode processed.');
+
+      if (result.ok) {
+        input.value = '';
+      }
+    } catch (error) {
+      toast('Unable to scan barcode.');
+    } finally {
+      if (!input.disabled) {
+        scanButton.disabled = false;
+      }
+    }
+  }
+
+  scanButton.addEventListener(
+    'click',
+    scanBarcode
+  );
+
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      scanBarcode();
+    }
+  });
+
+  cancelButton.addEventListener(
+    'click',
+    async () => {
+      const confirmed = window.confirm(
+        'Cancel the current motor inspection?'
+      );
+
+      if (!confirmed) return;
+
+      const result = await api(
+        '/api/barcode/cancel',
+        {}
+      );
+
+      toast(result.message || 'Motor cancelled.');
+
+      if (result.ok) {
+        input.disabled = false;
+        input.value = '';
+        input.focus();
+      }
+    }
+  );
+
+  closeButton.addEventListener(
+    'click',
+    async () => {
+      const result = await api(
+        '/api/barcode/close',
+        {}
+      );
+
+      toast(
+        result.message ||
+        'Motor record saved and closed.'
+      );
+
+      if (result.ok) {
+        input.disabled = false;
+        input.value = '';
+        input.focus();
+      }
+    }
+  );
+
+  input.focus();
+}
+window.addEventListener(
+  'DOMContentLoaded',
+  () => {
+    initializeBarcodeControls();
+    setTimeout(poll, 50);
+  }
+);

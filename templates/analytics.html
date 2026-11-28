@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  >
+
+  <title>Live Analytics | Godrej Fastener Detection</title>
+
+  <link
+    rel="icon"
+    href="{{ url_for('static', filename='assets/favicon.ico') }}"
+  >
+
+  <link
+    rel="preconnect"
+    href="https://fonts.googleapis.com"
+  >
+
+  <link
+    rel="preconnect"
+    href="https://fonts.gstatic.com"
+    crossorigin
+  >
+
+  <link
+    href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  >
+
+  <link
+    rel="stylesheet"
+    href="{{ url_for('static', filename='css/style.css') }}"
+  >
+
+  <link
+    rel="stylesheet"
+    href="{{ url_for('static', filename='css/analytics.css') }}"
+  >
+</head>
+
+<body class="analytics-page">
+
+  <div class="bg-orbs">
+    <i></i>
+    <i></i>
+  </div>
+
+  <header class="nav">
+
+    <div class="brand">
+
+      <img
+        src="{{ url_for('static', filename='assets/Godrej_Logo1.jpg') }}"
+        alt="Godrej"
+        class="logo"
+      >
+
+      <span class="divider"></span>
+
+      <div>
+        <b>Fastener Detection</b>
+        <small>Multi-Station AI Inspection</small>
+      </div>
+
+    </div>
+
+    <nav class="analytics-nav">
+
+  <a href="/">
+    Dashboard
+  </a>
+
+  <a href="/analytics" class="active">
+    Live Analytics
+  </a>
+
+  <a href="/history">
+    History
+  </a>
+
+</nav>
+
+    <div class="nav-right">
+
+      <span class="pill" id="analyticsLivePill">
+        <i class="dot"></i>
+        <span id="analyticsLiveText">LIVE</span>
+      </span>
+
+      <span class="pill ghost" id="analyticsClock">
+        --:--:--
+      </span>
+
+    </div>
+
+  </header>
+
+  <main class="analytics-wrap">
+
+    <section class="analytics-heading">
+
+      <div>
+        <h1>Live Analytics</h1>
+
+        <p>
+          Motor inspection performance and detection stability
+        </p>
+      </div>
+
+      <div class="analytics-update-info">
+        <span>Last 20 seconds</span>
+        <small>Updates every 0.5 second</small>
+      </div>
+
+    </section>
+
+    <section class="analytics-kpis">
+
+      <article class="analytics-kpi">
+        <span>COMPLETED MOTORS</span>
+        <strong id="analyticsCompleted">0</strong>
+        <small>Saved motor records</small>
+      </article>
+
+      <article class="analytics-kpi kpi-pass">
+        <span>PASSED</span>
+        <strong id="analyticsPassed">0</strong>
+        <small>Overall inspection PASS</small>
+      </article>
+
+      <article class="analytics-kpi kpi-fail">
+        <span>FAILED</span>
+        <strong id="analyticsFailed">0</strong>
+        <small>Overall inspection FAIL</small>
+      </article>
+
+      <article class="analytics-kpi">
+        <span>PASS RATE</span>
+        <strong id="analyticsPassRate">0.0%</strong>
+        <small>Completed motors</small>
+      </article>
+
+    </section>
+
+    <section class="analytics-main-grid">
+
+      <article class="analytics-panel graph-panel">
+
+        <div class="analytics-panel-head">
+          <div>
+            <h2>Live Bolt Count</h2>
+            <p>
+              Latest detected bolt count against reference
+            </p>
+          </div>
+
+          <div class="graph-legend">
+            <span class="legend-live">Live count</span>
+            <span class="legend-reference">Reference</span>
+          </div>
+        </div>
+
+        <div class="chart-container">
+          <canvas
+            id="boltCountChart"
+            aria-label="Live bolt count graph"
+          ></canvas>
+        </div>
+
+      </article>
+
+      <aside class="analytics-side">
+
+        <article class="analytics-panel">
+
+          <div class="analytics-panel-head">
+            <div>
+              <h2>Station Status</h2>
+              <p>Current inspection channels</p>
+            </div>
+          </div>
+
+          <div
+            class="analytics-stations"
+            id="analyticsStations"
+          >
+
+            <div class="analytics-empty">
+              Waiting for station data...
+            </div>
+
+          </div>
+
+        </article>
+
+        <article class="analytics-panel current-motor-panel">
+
+          <div class="analytics-panel-head">
+            <div>
+              <h2>Current Motor</h2>
+              <p>Active traceability record</p>
+            </div>
+          </div>
+
+          <div
+            class="analytics-current-motor"
+            id="analyticsCurrentMotor"
+          >
+
+            <div class="analytics-empty">
+              No motor currently active
+            </div>
+
+          </div>
+
+        </article>
+
+      </aside>
+
+    </section>
+
+    <section class="analytics-panel recent-motors-panel">
+
+      <div class="analytics-panel-head">
+
+        <div>
+          <h2>Recent Completed Motors</h2>
+          <p>Latest saved inspection records</p>
+        </div>
+
+        <a href="/history" class="analytics-history-link">
+          View history
+        </a>
+
+      </div>
+
+      <div class="analytics-table-wrap">
+
+        <table class="analytics-table">
+
+          <thead>
+            <tr>
+              <th>Serial Number</th>
+              <th>Manufactured</th>
+              <th>Front Shield</th>
+              <th>End Shield</th>
+              <th>Result</th>
+              <th>Completed</th>
+            </tr>
+          </thead>
+
+          <tbody id="analyticsRecentBody">
+
+            <tr>
+              <td colspan="6" class="analytics-empty-cell">
+                No completed motor records
+              </td>
+            </tr>
+
+          </tbody>
+
+        </table>
+
+      </div>
+
+    </section>
+
+    <footer>
+      © Godrej &amp; Boyce · Developed By : Devashish Niphade
+    </footer>
+
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script
+    src="{{ url_for('static', filename='js/anim.js') }}"
+  ></script>
+
+  <script
+    src="{{ url_for('static', filename='js/analytics.js') }}"
+  ></script>
+
+</body>
+</html>

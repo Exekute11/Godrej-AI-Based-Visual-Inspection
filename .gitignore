@@ -1,5 +1,5 @@
 # ============================================================
-# Bolt Detection AI - Git Ignore
+# Bolt Detection AI - Industrial Deployment Repository
 # ============================================================
 
 # ---------------- Python Virtual Environments ----------------
@@ -25,13 +25,18 @@ dist/
 # ---------------- IDE Files ----------------
 .vscode/
 .idea/
+*.code-workspace
 
-# ---------------- Windows Files ----------------
+# ---------------- Operating System Files ----------------
 Thumbs.db
 desktop.ini
+.DS_Store
 
-# ---------------- Local Database ----------------
+# ---------------- Local Runtime Database ----------------
 inspections.db
+*.db-journal
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
 
@@ -39,7 +44,7 @@ inspections.db
 *.log
 logs/
 
-# ---------------- Snapshots ----------------
+# ---------------- Runtime Snapshots ----------------
 snapshots/
 
 # ---------------- Training Datasets ----------------
@@ -50,9 +55,15 @@ datasets/
 
 # ---------------- YOLO Training Outputs ----------------
 runs/
+wandb/
 
-# ---------------- Video Files ----------------
+# ---------------- Development / Demo Videos ----------------
 videos/
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.wmv
 
 # ---------------- Cache Files ----------------
 *.cache
@@ -61,27 +72,37 @@ videos/
 app_before_*.py
 app_fixed_*.py
 app_multiple_*.py
+
 settings_before_*.json
 settings_multiple_*.json
+
 stations_before_*.js
 stations_multiple_*.js
+
 style_before_*.css
 style_fixed_*.css
 stage_fixed_*.js
 
+*.tmp
+*.temp
+
 # ---------------- Structure Dumps ----------------
 structure.txt
 
-# ---------------- Environment Files ----------------
+# ---------------- Environment / Secret Files ----------------
 .env
 .env.*
+!.env.example
+*.pem
+*.key
 
 # ---------------- Jupyter ----------------
 .ipynb_checkpoints/
 
 # ============================================================
-# IMPORTANT
-# Keep deployment models in Git
+# IMPORTANT DEPLOYMENT MODELS
+# Do not add models/, *.pt, *.xml or *.bin to ignored rules.
+# These files are required on the industrial PC.
 # ============================================================
 
 !models/
